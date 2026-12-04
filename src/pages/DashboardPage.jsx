@@ -2,19 +2,23 @@ import Welcome from "../components/Welcome";
 import ProfileCard from "../components/ProfileCard";
 import SummaryCard from "../components/SummaryCard";
 
-function DashboardPage({ summaryData }) {
+function DashboardPage({
+  summaryData,
+}) {
   return (
     <>
       <Welcome />
+
       <ProfileCard
-        name="Lucca"
+        name="Andrea"
         codename="CodeMaster"
-        favoriteArea="Game Development"
+        favoriteArea="Desenvolvimento Web"
         level="Aprendiz React"
       />
 
       <section className="summary-section">
-        <h2>Resumo da Jornada</h2>
+        <h2>Resumo da jornada</h2>
+
         <div className="summary-grid">
           {summaryData.map((item) => (
             <SummaryCard

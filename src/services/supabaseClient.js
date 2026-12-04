@@ -1,10 +1,10 @@
-import {createClient} from '@supabase/supabase-js'
+import { createClient } from "@supabase/supabase-js";
 
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL
-const supabaseKey = import.meta.env.VITE_SUPABASE_PUPLISHABLE_KEY
+const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
+const supabaseKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
-if(!supabaseUrl || !supabaseKey) {
-    throw new Error('Missing Supabase URL or Key. Please check your environment variables.')
+if (!supabaseUrl || !supabaseKey) {
+  throw new Error("Configuração do Supabase não encontrada.");
 }
 
-export const supabase = createClient(supabaseUrl, supabaseKey)
+export const supabase = createClient(supabaseUrl, supabaseKey);

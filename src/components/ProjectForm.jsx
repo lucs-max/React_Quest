@@ -8,6 +8,7 @@ function ProjectForm({ onAddProject, editingProject, onUpdateProject }) {
   const [status, setStatus] = useState("Em andamento");
   const [githubUrl, setGithubUrl] = useState("");
   const [deployUrl, setDeployUrl] = useState("");
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (editingProject) {
@@ -20,59 +21,86 @@ function ProjectForm({ onAddProject, editingProject, onUpdateProject }) {
     }
   }, [editingProject]);
 
-  function handleSubmit(event) {
-
+  async function handleSubmit(event) {
     event.preventDefault();
 
-    if (!title.trim() || !description.trim() || !technologies.trim()) {
-      alert("Por favor, preencha todos os campos.");
+    if (saving) return;
+
+    if (!title.trim()) {
+      alert("Informe o título do projeto.");
       return;
     }
-    if ((githubUrl && !githubUrl.startsWith("http://") && !githubUrl.startsWith("https://")) || 
-    (deployUrl && !deployUrl.startsWith("http://") && !deployUrl.startsWith("https://"))) {
-      alert("Por favor, insira URLs válidas.");
+
+    if (
+      (
+        githubUrl &&
+        !githubUrl.startsWith("http://") &&
+        !githubUrl.startsWith("https://")
+      ) ||
+      (
+        deployUrl &&
+        !deployUrl.startsWith("http://") &&
+        !deployUrl.startsWith("https://")
+      )
+    ) {
+      alert(
+        "As URLs devem começar com http:// ou https://."
+      );
       return;
     }
-    const project = {
-      id: editingProject ? editingProject.id : Date.now(),
-      title: title.trim(),
-      description: description.trim(),
-      technologies: technologies.split(",").map((tech) => tech.trim()),
+
+    const newProject = {
+      title,
+      description,
+
+      technologies: technologies
+        .split(",")
+        .map((tech) => tech.trim())
+        .filter(Boolean),
+
       status,
       githubUrl,
       deployUrl,
     };
 
-    if (editingProject) {
-      onUpdateProject(project);
-    } else {
-      onAddProject(project);
-    }
+    setSaving(true);
 
-    setTitle("");
-    setDescription("");
-    setTechnologies("");
-    setStatus("Em andamento");
-    setGithubUrl("");
-    setDeployUrl("");
+    try {
+      const success = editingProject
+        ? await onUpdateProject({
+          ...newProject,
+          id: editingProject.id,
+        })
+        : await onAddProject(newProject);
+
+      if (!success) return;
+
+      setTitle("");
+      setDescription("");
+      setTechnologies("");
+      setStatus("Em andamento");
+      setGithubUrl("");
+      setDeployUrl("");
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
     <section className="project-form-section">
       <div className="project-form-heading">
-        <p>Novo Projeto</p>
-        <h2>Crie o seu projeto</h2>
+        <p>Novo projeto</p>
+        <h2>Crie seu próximo projeto</h2>
       </div>
 
       <form className="project-form" onSubmit={handleSubmit}>
         <div className="project-form__group">
           <label htmlFor="project-title">Título</label>
           <input
-            type="text"
             id="project-title"
+            type="text"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="Digite o título do projeto"
           />
         </div>
 
@@ -82,18 +110,17 @@ function ProjectForm({ onAddProject, editingProject, onUpdateProject }) {
             id="project-description"
             value={description}
             onChange={(event) => setDescription(event.target.value)}
-            placeholder="Descreva o projeto"
           />
         </div>
 
         <div className="project-form__group">
           <label htmlFor="project-technologies">Tecnologias</label>
           <input
-            type="text"
             id="project-technologies"
+            type="text"
             value={technologies}
             onChange={(event) => setTechnologies(event.target.value)}
-            placeholder="Insira as tecnologias separadas por vírgula"
+            placeholder="insira as tecnologias separadas por vírgula"
           />
         </div>
 
@@ -112,27 +139,27 @@ function ProjectForm({ onAddProject, editingProject, onUpdateProject }) {
         <div className="project-form__group">
           <label htmlFor="project-github-url">URL do GitHub</label>
           <input
-            type="text"
             id="project-github-url"
+            type="text"
             value={githubUrl}
             onChange={(event) => setGithubUrl(event.target.value)}
-            placeholder="Insira a URL do GitHub"
+            placeholder="https://github.com/usuario/projeto"
           />
         </div>
 
         <div className="project-form__group">
-          <label htmlFor="project-deploy-url">URL do Deploy</label>
+          <label htmlFor="project-deploy-url">URL do projeto publicado</label>
           <input
-            type="text"
             id="project-deploy-url"
+            type="text"
             value={deployUrl}
             onChange={(event) => setDeployUrl(event.target.value)}
-            placeholder="Insira a URL do deploy"
+            placeholder="https://meuprojeto.vercel.app"
           />
         </div>
 
-        <button type="submit" className="project-form__button">
-          {editingProject ? "Atualizar Projeto" : "Adicionar Projeto"}
+        <button type="submit" className="project-form__button" disabled={saving}>
+          {saving ? "Salvando..." : editingProject ? "Salvar alterações" : "Adicionar projeto"}
         </button>
       </form>
     </section>

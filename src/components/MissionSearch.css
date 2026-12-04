@@ -20,7 +20,7 @@
   font: inherit;
 }
 
-.mission-search input:😛laceholder {
+.mission-search input::placeholder {
   color: #ffffff80;
 }
 
@@ -33,4 +33,5 @@
   font-size: 0.85rem;
   font-weight: 700;
   cursor: pointer;
-} 
+}
+

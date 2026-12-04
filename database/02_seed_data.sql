@@ -1,3 +1,7 @@
+-- Aula 17: carga inicial de demonstração. Execute uma única vez após
+-- 01_create_tables.sql. Repetir este script insere registros duplicados.
+-- id e created_at são gerados pelo banco; user_id permanece nulo nesta aula.
+
 INSERT INTO public.projects (
   title,
   description,
@@ -12,7 +16,7 @@ VALUES
   'Aplicação que permite desenhar usando movimentos das mãos.',
   ARRAY['Python', 'OpenCV', 'MediaPipe'],
   'Concluído',
-  "https://github.com/seu-usuario/desenho-com-gestos",
+  NULL,
   NULL
 ),
 (
@@ -28,9 +32,10 @@ VALUES
   'Plataforma de missões, projetos e evolução Dev.',
   ARRAY['React', 'JavaScript', 'CSS'],
   'Em andamento',
-  '"https://github.com/lucs-max/React_Quest.git"',
+  'https://github.com/profAndreaFranca/React-Quest--Completo',
   NULL
 );
+
 INSERT INTO public.missions (
   title,
   description,

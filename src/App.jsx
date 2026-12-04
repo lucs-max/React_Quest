@@ -1,16 +1,36 @@
-import { useState, useEffect } from "react";
-import { Routes, Route } from "react-router";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./services/supabaseClient";
-import "./App.css";
-
-import DashboardPage from "./pages/DashboardPage";
-import MissionPage from "./pages/MissionPage";
-import ProjectPage from "./pages/ProjectPage";
-import EvolutionPage from "./pages/EvolutionPage";
+import { Routes, Route } from "react-router";
+import { createProject,fromProjectRow,saveProject, removeProject } from "./services/projectService";
+import {
+  createMission,
+  saveMission,
+  removeMission,
+  setMissionCompleted,
+} from "./services/missionService";
 
 import Navigation from "./components/Navigation";
+import DashboardPage from "./pages/DashboardPage";
+import MissionsPage from "./pages/MissionsPage";
+import ProjectsPage from "./pages/ProjectsPage";
+import EvolutionPage from "./pages/EvolutionPage";
+import ProfilePage from "./pages/ProfilePage";
+import "./App.css";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
+import LabAccess from "./components/LabAccess";
+
+
+function createProjectFromRepository(repository) {
+  return {
+    title: repository.name,
+    description: repository.description || "Projeto importado do GitHub.",
+    technologies: repository.language ? [repository.language] : [],
+    status: "Em andamento",
+    githubUrl: repository.html_url,
+    deployUrl: "",
+  };
+}
 
 function App() {
   const [missions, setMissions] = useState([]);
@@ -24,134 +44,279 @@ function App() {
   const [editingProject, setEditingProject] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
+  const [session, setSession] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [sessionError, setSessionError] = useState("");
+
+const loadRequest = useRef(0);
+
+  const loadData = useCallback(() => {
+    const requestId = ++loadRequest.current;
+
+    return Promise.all([
+      supabase.from("projects").select("*").order("created_at", { ascending: true }),
+      supabase.from("missions").select("*").order("created_at", { ascending: true }),
+    ]).then(([projectsResult, missionsResult]) => {
+
+      if (projectsResult.error) throw projectsResult.error;
+      if (missionsResult.error) throw missionsResult.error;
+
+      const formattedProjects = (projectsResult.data || []).map(fromProjectRow);
+
+      if (requestId !== loadRequest.current) return;
+      setProjects(formattedProjects);
+      setMissions(missionsResult.data || []);
+    }).catch((error) => {
+      if (requestId === loadRequest.current) {
+        setLoadError(
+          error instanceof Error ? error.message : "Erro ao carregar os dados.",
+        );
+      }
+    }).finally(() => {
+      if (requestId === loadRequest.current) setLoading(false);
+    });
+  }, []);
 
   useEffect(() => {
     let active = true;
 
-    async function loadData() {
-      setLoading(true);
-      setLoadError("");
+    async function checkSession() {
       try {
-        const [projectsResult, missionsResult] = await Promise.all([
-          supabase.from("projects").select("*").order("created_at"),
+        const { data, error } =
+          await supabase.auth.getSession();
 
-          supabase.from("missions").select("*").order("created_at"),
-        ]);
+        if (error) throw error;
 
-        if (projectsResult.error) {
-          throw projectsResult.error;
-        }
-
-        if (missionsResult.error) {
-          throw missionsResult.error;
-        }
-
-        const formattedProjects = (projectsResult.data || []).map(
-          (project) => ({
-            id: project.id,
-            title: project.title,
-            description: project.description,
-            technologies: project.technologies || [],
-            status: project.status,
-            githubUrl: project.github_url || "",
-            deployUrl: project.deploy_url || "",
-          }),
-        );
-
-        const formattedMissions = (missionsResult.data || []).map(
-          (mission) => ({
-            id: mission.id,
-            title: mission.title,
-            description: mission.description,
-            technology: mission.technology,
-            difficulty: mission.difficulty,
-            xp: mission.xp,
-            completed: mission.completed,
-          }),
-        );
-        if (!active) return;
-
-        setProjects(formattedProjects);
-        setMissions(formattedMissions);
-
-        console.log("Projetos:", formattedProjects);
-
-        console.log("Missões:", formattedMissions);
-      } catch (error) {
         if (active) {
-          setLoadError(
-            error instanceof Error
-              ? error.message
-              : "Erro desconhecido ao carregar os dados.",
+          setSession(data.session);
+        }
+      } catch (err) {
+        if (active) {
+          setSessionError(
+            err?.message ||
+              "Erro ao verificar a sessão."
           );
-          console.error(error);
         }
       } finally {
         if (active) {
-          setLoading(false);
+          setCheckingSession(false);
         }
       }
     }
-    loadData();
+
+    checkSession();
 
     return () => {
       active = false;
     };
   }, []);
 
-  function toggleMission(missionId) {
-    const updatedMissions = missions.map((mission) => {
-      if (mission.id === missionId) {
-        return {
-          ...mission,
-          completed: !mission.completed,
-        };
-      }
-      return mission;
-    });
-    setMissions(updatedMissions);
+  const userId = session?.user?.id;
+
+  useEffect(() => {
+    if (!userId) return;
+
+    loadData();
+
+    return () => {
+      loadRequest.current += 1;
+    };
+  }, [loadData, userId]);
+
+  function refreshData() {
+    setLoading(true);
+    setLoadError("");
+    loadData();
   }
 
-  function addMission(newMission) {
-    setMissions([...missions, newMission]);
-  }
+  // Funções para manipular missões
+  async function toggleMission(missionId) {
+    const mission = missions.find((item) => item.id === missionId);
+    if (!mission) return false;
 
-  function deleteMission(missionId) {
-    const updatedMissions = missions.filter(
-      (mission) => mission.id !== missionId,
-    );
-    setMissions(updatedMissions);
-  }
-  function updateMission(updatedMission) {
-    const updatedMissions = missions.map((mission) =>
-      mission.id === updatedMission.id ? updatedMission : mission,
-    );
-    setMissions(updatedMissions);
-    setEditingMission(null);
-  }
-  function addProject(newProject) {
-    setProjects([...projects, newProject]);
-  }
-  function updateProject(updatedProject) {
-    const updatedProjects = projects.map((project) =>
-      project.id === updatedProject.id ? updatedProject : project,
-    );
-    setProjects(updatedProjects);
-    setEditingProject(null);
-  }
-  function deleteProject(projectId) {
-    const showDelete = window.confirm(
-      "Tem certeza que deseja excluir este projeto?",
-    );
-    if (!showDelete) {
-      return;
+    try {
+      const savedMission = await setMissionCompleted(
+        missionId,
+        !mission.completed,
+      );
+      setMissions((previousMissions) =>
+        previousMissions.map((item) =>
+          item.id === savedMission.id ? savedMission : item,
+        ),
+      );
+      return true;
+    } catch (error) {
+      console.error("Erro ao atualizar missão:", error);
+      window.alert(error?.message || "Não foi possível atualizar a missão.");
+      return false;
     }
-
-    const updatedProjects = projects.filter(
-      (project) => project.id !== projectId,
-    );
-    setProjects(updatedProjects);
   }
+
+  async function addMission(newMission) {
+    try {
+      const savedMission = await createMission(newMission);
+      setMissions((previousMissions) => [...previousMissions, savedMission]);
+      return true;
+    } catch (error) {
+      console.error("Erro ao cadastrar missão:", error);
+      window.alert(error?.message || "Não foi possível cadastrar a missão.");
+      return false;
+    }
+  }
+
+  async function updateMission(updatedMission) {
+    try {
+      const savedMission = await saveMission(updatedMission);
+      setMissions((previousMissions) =>
+        previousMissions.map((mission) =>
+          mission.id === savedMission.id ? savedMission : mission,
+        ),
+      );
+      setEditingMission(null);
+      return true;
+    } catch (error) {
+      console.error("Erro ao editar missão:", error);
+      window.alert(error?.message || "Não foi possível editar a missão.");
+      return false;
+    }
+  }
+
+  async function deleteMission(missionId) {
+    try {
+      const removedMission = await removeMission(missionId);
+      setMissions((previousMissions) =>
+        previousMissions.filter((mission) => mission.id !== removedMission.id),
+      );
+      setEditingMission((currentMission) =>
+        currentMission?.id === removedMission.id ? null : currentMission,
+      );
+      return true;
+    } catch (error) {
+      console.error("Erro ao excluir missão:", error);
+      window.alert(error?.message || "Não foi possível excluir a missão.");
+      return false;
+    }
+  }
+  // Funções para manipular projetos
+  async function addProject(newProject) {
+  try {
+    const savedProject =
+      await createProject(newProject);
+
+    setProjects((previousProjects) => [
+      ...previousProjects,
+      savedProject,
+    ]);
+
+    return true;
+  } catch (error) {
+    console.error(
+      "Erro ao cadastrar projeto:",
+      error
+    );
+
+    window.alert(
+      error?.message ||
+        "Não foi possível cadastrar o projeto."
+    );
+
+    return false;
+  }
+}
+
+async function importRepository(repository) {
+  const normalizeUrl = (url) =>
+    (url || "")
+      .trim()
+      .replace(/\/+$/, "")
+      .replace(/\.git$/i, "")
+      .toLowerCase();
+
+  const repositoryUrl = normalizeUrl(
+    repository.html_url
+  );
+
+  const alreadyExists = projects.some(
+    (project) =>
+      normalizeUrl(project.githubUrl) ===
+      repositoryUrl
+  );
+
+  if (alreadyExists) {
+    return "duplicate";
+  }
+
+  const newProject =
+    createProjectFromRepository(repository);
+
+  const success = await addProject(newProject);
+
+  return success ? "success" : "error";
+}
+
+async function deleteProject(projectId) {
+  const shouldDelete = window.confirm(
+    "Deseja realmente excluir este projeto?"
+  );
+
+  if (!shouldDelete) return false;
+
+  try {
+    const deletedId =
+      await removeProject(projectId);
+
+    setProjects((previousProjects) =>
+      previousProjects.filter(
+        (project) => project.id !== deletedId
+      )
+    );
+
+    setEditingProject((currentProject) =>
+      currentProject?.id === deletedId
+        ? null
+        : currentProject
+    );
+
+    return true;
+  } catch (error) {
+    console.error(error);
+
+    window.alert(
+      error?.message ||
+        "Não foi possível excluir o projeto."
+    );
+
+    return false;
+  }
+}
+
+async function updateProject(updatedProject) {
+  try {
+    const savedProject =
+      await saveProject(updatedProject);
+
+    setProjects((previousProjects) =>
+      previousProjects.map((project) =>
+        project.id === savedProject.id
+          ? savedProject
+          : project
+      )
+    );
+
+    setEditingProject(null);
+
+    return true;
+  } catch (error) {
+    console.error(error);
+
+    window.alert(
+      error?.message ||
+        "Não foi possível editar o projeto."
+    );
+
+    return false;
+  }
+}
 
   const completedMissions = missions.filter((mission) => mission.completed);
 
@@ -162,33 +327,83 @@ function App() {
     0,
   );
 
-  const usedTechnologiesCount = new Set(
-    projects.flatMap((project) => project.technologies).filter(Boolean),
-  ).size;
+  const projectTechnologies = [];
 
-  const filteredMissions = missions.filter(
-    // (mission) => mission.title.toLowerCase().includes(searchTerm.toLowerCase())
-    (mission) => {
-      const matchesSearchTerm = mission.title
-        .toLowerCase()
-        .includes(searchTerm.toLowerCase());
-      const matchesStatus =
-        statusFilter === "Todas" ||
-        (statusFilter === "Concluídas" && mission.completed) ||
-        (statusFilter === "Pendentes" && !mission.completed);
-      const matchesTechnology =
-        technologyFilter === "Todas" || mission.technology === technologyFilter;
-      const matchesDifficulty =
-        difficultyFilter === "Todas" || mission.difficulty === difficultyFilter;
+  projects.forEach((project) => {
+    project.technologies.forEach((technology) => {
+      if (technology && !projectTechnologies.includes(technology)) {
+        projectTechnologies.push(technology);
+      }
+    });
+  });
 
-      return (
-        matchesSearchTerm &&
-        matchesStatus &&
-        matchesTechnology &&
-        matchesDifficulty
-      );
-    },
+  const completedProjects = projects.filter(
+    (project) => project.status === "Concluído",
   );
+
+  const technologyXP = {};
+
+  completedProjects.forEach((project) => {
+    project.technologies.forEach((technology) => {
+      technologyXP[technology] = (technologyXP[technology] || 0) + 50;
+    });
+  });
+
+  const skills = Object.entries(technologyXP).map(([technology, xp]) => ({
+    technology,
+    xp,
+  }));
+
+  const hasSkillAchievement = skills.some((skill) => skill.xp >= 100);
+  const isExplorer = skills.length >= 3;
+
+  const summaryData = [
+    {
+      id: 1,
+      title: "Missões",
+      value: completedMissionsCount,
+      description: `${missions.length} missões cadastradas`,
+    },
+    {
+      id: 2,
+      title: "Projetos",
+      value: projects.length,
+      description: "Projetos cadastrados",
+    },
+    {
+      id: 3,
+      title: "Tecnologias",
+      value: projectTechnologies.length,
+      description: "Tecnologias praticadas",
+    },
+    {
+      id: 4,
+      title: "XP",
+      value: earnedXp,
+      description: "Experiência conquistada",
+    },
+  ];
+
+  const filteredMissions = missions.filter((mission) => {
+    const matchesSearch = mission.title
+      .toLowerCase()
+      .includes(searchTerm.toLowerCase());
+
+    const matchesStatus =
+      statusFilter === "Todas" ||
+      (statusFilter === "Concluídas" && mission.completed) ||
+      (statusFilter === "Pendentes" && !mission.completed);
+
+    const matchesTechnology =
+      technologyFilter === "Todas" || mission.technology === technologyFilter;
+
+    const matchesDifficulty =
+      difficultyFilter === "Todas" || mission.difficulty === difficultyFilter;
+
+    return (
+      matchesSearch && matchesStatus && matchesTechnology && matchesDifficulty
+    );
+  });
 
   const sortedMissions = [...filteredMissions].sort((a, b) => {
     if (sortOrder === "Menor XP") {
@@ -198,147 +413,137 @@ function App() {
     return b.xp - a.xp; //maior para o menor
   });
 
-  const completedProjects = projects.filter(
-    (project) => project.status === "Concluído",
+
+  if (checkingSession) {
+  return (
+    <main className="app">
+      <Header />
+      <p role="status">
+        Verificando acesso ao laboratório...
+      </p>
+      <Footer />
+    </main>
   );
+}
 
-  const technologyXP = {};
-  completedProjects.forEach((project) => {
-    project.technologies.forEach((technology) => {
-      technologyXP[technology] = (technologyXP[technology] || 0) + 50;
-    });
-  });
+if (sessionError) {
+  return (
+    <main className="app">
+      <Header />
+      <p role="alert">{sessionError}</p>
 
-  const skills = Object.entries(technologyXP).map(([tech, xp]) => ({
-    tech,
-    xp,
-  }));
+      <button
+        type="button"
+        onClick={() => window.location.reload()}
+      >
+        Tentar novamente
+      </button>
 
-  const hasSkillAchievement = skills.some((skill) => skill.xp >= 100);
+      <Footer />
+    </main>
+  );
+}
 
-  const summaryData = [
-    {
-      id: 1,
-      title: "Missões",
-      value: completedMissionsCount,
-      description: `${missions.length} Missões Disponíveis`,
-    },
-    {
-      id: 2,
-      title: "Projetos",
-      value: projects.length,
-      description: "Projetos Cadastrados",
-    },
-    {
-      id: 3,
-      title: "Tecnologias",
-      value: usedTechnologiesCount,
-      description: "Tecnologias Diferentes Utilizadas",
-    },
-    {
-      id: 4,
-      title: "Objetivos",
-      value: 6,
-      description: "Objetivos Estabelecidos",
-    },
-    {
-      id: 5,
-      title: "XP",
-      value: earnedXp,
-      description: "Experiência Acumulada",
-    },
-  ];
-
-  //consulta banco de dados
-
-  async function loadProjects() {
-    const { data, error } = await supabase
-      .from("projects")
-      .select("*")
-      .order("created_at", { ascending: true });
-
-    if (error) {
-      console.error("Erro ao carregar projetos:", error.message);
-      return;
-    }
-    console.log("Projetos carregados do Supabase:", data);
-  }
-
+if (!session) {
   return (
     <main className="app">
       <Header />
 
+      <LabAccess
+        onAuthenticated={setSession}
+      />
+
+      <Footer />
+    </main>
+  );
+}
+
+  return (
+    <main className="app">
+      <Header />
       <Navigation />
       <div className="dashboard">
+        <button
+          type="button"
+          className="refresh-button"
+          onClick={refreshData}
+          disabled={loading}
+        >
+          {loading ? "Atualizando..." : "Atualizar dados"}
+        </button>
         {loading ? (
-          <p role="status"> Carregando sua jornada... </p>
+          <p role="status">Carregando sua jornada...</p>
         ) : loadError ? (
           <p role="alert">
-            Não foi possível carregar os dados.
-            {` ${loadError}`}
+            Não foi possível carregar os dados.{` ${loadError}`}
           </p>
         ) : (
           <Routes>
+            <Route path="/profile" element={<ProfilePage />} />
             <Route
               path="/"
-              element={<DashboardPage summaryData={summaryData} />}
+              element={
+                <DashboardPage
+                  summaryData={summaryData}
+                />
+              }
             />
-
             <Route
               path="/missions"
               element={
-                <MissionPage
+                <MissionsPage
                   missions={missions}
-                  sortedMissions={sortedMissions}
-                  onAddMission={addMission}
                   editingMission={editingMission}
-                  onUpdateMission={updateMission}
-                  onToggleMission={toggleMission}
-                  onDeleteMission={deleteMission}
-                  onEditMission={setEditingMission}
+                  addMission={addMission}
+                  updateMission={updateMission}
+                  deleteMission={deleteMission}
+                  toggleMission={toggleMission}
+                  setEditingMission={setEditingMission}
                   searchTerm={searchTerm}
-                  onSearchTermChange={setSearchTerm}
+                  setSearchTerm={setSearchTerm}
                   statusFilter={statusFilter}
-                  onStatusChange={setStatusFilter}
+                  setStatusFilter={setStatusFilter}
                   technologyFilter={technologyFilter}
-                  onTechnologyChange={setTechnologyFilter}
+                  setTechnologyFilter={setTechnologyFilter}
                   difficultyFilter={difficultyFilter}
-                  onDifficultyChange={setDifficultyFilter}
+                  setDifficultyFilter={setDifficultyFilter}
                   sortOrder={sortOrder}
-                  onSortOrderChange={setSortOrder}
+                  setSortOrder={setSortOrder}
+                  filteredMissions={filteredMissions}
+                  sortedMissions={sortedMissions}
                 />
               }
             />
-
             <Route
               path="/projects"
               element={
-                <ProjectPage
+                <ProjectsPage
                   projects={projects}
-                  onAddProject={addProject}
                   editingProject={editingProject}
-                  onUpdateProject={updateProject}
-                  onDeleteProject={deleteProject}
-                  onEditProject={setEditingProject}
+                  addProject={addProject}
+                  updateProject={updateProject}
+                  deleteProject={deleteProject}
+                  setEditingProject={setEditingProject}
+                  importRepository={importRepository}
                 />
               }
             />
-
             <Route
               path="/evolution"
               element={
                 <EvolutionPage
                   skills={skills}
                   hasSkillAchievement={hasSkillAchievement}
+                  isExplorer={isExplorer}
                 />
               }
             />
           </Routes>
         )}
       </div>
-
       <Footer />
     </main>
   );
 }
+
 export default App;
