@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "./services/supabaseClient";
 import { Routes, Route } from "react-router";
-import { createProject,fromProjectRow,saveProject, removeProject } from "./services/projectService";
+import { createProject, fromProjectRow, saveProject, removeProject } from "./services/projectService";
 import {
   createMission,
   saveMission,
@@ -18,7 +18,7 @@ import ProfilePage from "./pages/ProfilePage";
 import "./App.css";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
-import LabAccess from "./components/LabAccess";
+import AuthForm from "./components/AuthForm";
 
 
 function createProjectFromRepository(repository) {
@@ -47,11 +47,18 @@ function App() {
   const [session, setSession] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
   const [sessionError, setSessionError] = useState("");
+  const [loadedUserId, setLoadedUserId] = useState(null);
 
-const loadRequest = useRef(0);
+  const loadRequest = useRef(0);
+
+  const userId = session?.user?.id;
 
   const loadData = useCallback(() => {
     const requestId = ++loadRequest.current;
+
+    setLoading(true);
+    setLoadError("");
+
 
     return Promise.all([
       supabase.from("projects").select("*").order("created_at", { ascending: true }),
@@ -62,10 +69,15 @@ const loadRequest = useRef(0);
       if (missionsResult.error) throw missionsResult.error;
 
       const formattedProjects = (projectsResult.data || []).map(fromProjectRow);
+      const formattedMissions = (missionsResult.data || []).map((mission) => ({
+        ...mission,
+        completed: mission.completed || false,
+      }));
 
       if (requestId !== loadRequest.current) return;
       setProjects(formattedProjects);
-      setMissions(missionsResult.data || []);
+      setMissions(formattedMissions);
+      setLoadedUserId(userId);
     }).catch((error) => {
       if (requestId === loadRequest.current) {
         setLoadError(
@@ -75,46 +87,55 @@ const loadRequest = useRef(0);
     }).finally(() => {
       if (requestId === loadRequest.current) setLoading(false);
     });
-  }, []);
+  }, [
+    userId
+  ]);
 
   useEffect(() => {
-    let active = true;
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(
+      (event, currentSession) => {
+        setSession(currentSession);
 
-    async function checkSession() {
-      try {
-        const { data, error } =
-          await supabase.auth.getSession();
-
-        if (error) throw error;
-
-        if (active) {
-          setSession(data.session);
+        if (event === "INITIAL_SESSION") {
+          setCheckingSession(false);
         }
-      } catch (err) {
-        if (active) {
-          setSessionError(
-            err?.message ||
-              "Erro ao verificar a sessão."
-          );
+
+        if (event === "SIGNED_IN") {
+          setSessionError("");
+          setCheckingSession(false);
         }
-      } finally {
-        if (active) {
+
+        if (event === "SIGNED_OUT") {
+          setSessionError("");
           setCheckingSession(false);
         }
       }
-    }
-
-    checkSession();
+    );
 
     return () => {
-      active = false;
+      subscription.unsubscribe();
     };
   }, []);
 
-  const userId = session?.user?.id;
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId) {
+      loadRequest.current += 1;
+
+      setProjects([]);
+      setMissions([]);
+
+      setEditingProject(null);
+      setEditingMission(null);
+
+      setLoadedUserId(null);
+      setLoadError("");
+      setFeedback("");
+
+      return;
+    }
 
     loadData();
 
@@ -122,6 +143,7 @@ const loadRequest = useRef(0);
       loadRequest.current += 1;
     };
   }, [loadData, userId]);
+
 
   function refreshData() {
     setLoading(true);
@@ -199,124 +221,124 @@ const loadRequest = useRef(0);
   }
   // Funções para manipular projetos
   async function addProject(newProject) {
-  try {
-    const savedProject =
-      await createProject(newProject);
+    try {
+      const savedProject =
+        await createProject(newProject);
 
-    setProjects((previousProjects) => [
-      ...previousProjects,
-      savedProject,
-    ]);
+      setProjects((previousProjects) => [
+        ...previousProjects,
+        savedProject,
+      ]);
 
-    return true;
-  } catch (error) {
-    console.error(
-      "Erro ao cadastrar projeto:",
-      error
-    );
+      return true;
+    } catch (error) {
+      console.error(
+        "Erro ao cadastrar projeto:",
+        error
+      );
 
-    window.alert(
-      error?.message ||
+      window.alert(
+        error?.message ||
         "Não foi possível cadastrar o projeto."
-    );
+      );
 
-    return false;
-  }
-}
-
-async function importRepository(repository) {
-  const normalizeUrl = (url) =>
-    (url || "")
-      .trim()
-      .replace(/\/+$/, "")
-      .replace(/\.git$/i, "")
-      .toLowerCase();
-
-  const repositoryUrl = normalizeUrl(
-    repository.html_url
-  );
-
-  const alreadyExists = projects.some(
-    (project) =>
-      normalizeUrl(project.githubUrl) ===
-      repositoryUrl
-  );
-
-  if (alreadyExists) {
-    return "duplicate";
+      return false;
+    }
   }
 
-  const newProject =
-    createProjectFromRepository(repository);
+  async function importRepository(repository) {
+    const normalizeUrl = (url) =>
+      (url || "")
+        .trim()
+        .replace(/\/+$/, "")
+        .replace(/\.git$/i, "")
+        .toLowerCase();
 
-  const success = await addProject(newProject);
-
-  return success ? "success" : "error";
-}
-
-async function deleteProject(projectId) {
-  const shouldDelete = window.confirm(
-    "Deseja realmente excluir este projeto?"
-  );
-
-  if (!shouldDelete) return false;
-
-  try {
-    const deletedId =
-      await removeProject(projectId);
-
-    setProjects((previousProjects) =>
-      previousProjects.filter(
-        (project) => project.id !== deletedId
-      )
+    const repositoryUrl = normalizeUrl(
+      repository.html_url
     );
 
-    setEditingProject((currentProject) =>
-      currentProject?.id === deletedId
-        ? null
-        : currentProject
+    const alreadyExists = projects.some(
+      (project) =>
+        normalizeUrl(project.githubUrl) ===
+        repositoryUrl
     );
 
-    return true;
-  } catch (error) {
-    console.error(error);
+    if (alreadyExists) {
+      return "duplicate";
+    }
 
-    window.alert(
-      error?.message ||
+    const newProject =
+      createProjectFromRepository(repository);
+
+    const success = await addProject(newProject);
+
+    return success ? "success" : "error";
+  }
+
+  async function deleteProject(projectId) {
+    const shouldDelete = window.confirm(
+      "Deseja realmente excluir este projeto?"
+    );
+
+    if (!shouldDelete) return false;
+
+    try {
+      const deletedId =
+        await removeProject(projectId);
+
+      setProjects((previousProjects) =>
+        previousProjects.filter(
+          (project) => project.id !== deletedId
+        )
+      );
+
+      setEditingProject((currentProject) =>
+        currentProject?.id === deletedId
+          ? null
+          : currentProject
+      );
+
+      return true;
+    } catch (error) {
+      console.error(error);
+
+      window.alert(
+        error?.message ||
         "Não foi possível excluir o projeto."
-    );
+      );
 
-    return false;
+      return false;
+    }
   }
-}
 
-async function updateProject(updatedProject) {
-  try {
-    const savedProject =
-      await saveProject(updatedProject);
+  async function updateProject(updatedProject) {
+    try {
+      const savedProject =
+        await saveProject(updatedProject);
 
-    setProjects((previousProjects) =>
-      previousProjects.map((project) =>
-        project.id === savedProject.id
-          ? savedProject
-          : project
-      )
-    );
+      setProjects((previousProjects) =>
+        previousProjects.map((project) =>
+          project.id === savedProject.id
+            ? savedProject
+            : project
+        )
+      );
 
-    setEditingProject(null);
+      setEditingProject(null);
 
-    return true;
-  } catch (error) {
-    console.error(error);
+      return true;
+    } catch (error) {
+      console.error(error);
 
-    window.alert(
-      error?.message ||
+      window.alert(
+        error?.message ||
         "Não foi possível editar o projeto."
-    );
+      );
 
-    return false;
+      return false;
+    }
   }
-}
 
   const completedMissions = missions.filter((mission) => mission.completed);
 
@@ -415,43 +437,41 @@ async function updateProject(updatedProject) {
 
 
   if (checkingSession) {
-  return (
-    <main className="app">
-      <Header />
-      <p role="status">
-        Verificando acesso ao laboratório...
-      </p>
-      <Footer />
-    </main>
-  );
-}
+    return (
+      <main className="app">
+        <Header />
+        <p role="status">
+          Verificando acesso ao laboratório...
+        </p>
+        <Footer />
+      </main>
+    );
+  }
 
-if (sessionError) {
-  return (
-    <main className="app">
-      <Header />
-      <p role="alert">{sessionError}</p>
+  if (sessionError) {
+    return (
+      <main className="app">
+        <Header />
+        <p role="alert">{sessionError}</p>
 
-      <button
-        type="button"
-        onClick={() => window.location.reload()}
-      >
-        Tentar novamente
-      </button>
+        <button
+          type="button"
+          onClick={() => window.location.reload()}
+        >
+          Tentar novamente
+        </button>
 
-      <Footer />
-    </main>
-  );
-}
+        <Footer />
+      </main>
+    );
+  }
 
 if (!session) {
   return (
     <main className="app">
       <Header />
 
-      <LabAccess
-        onAuthenticated={setSession}
-      />
+      <AuthForm />
 
       <Footer />
     </main>
@@ -463,83 +483,80 @@ if (!session) {
       <Header />
       <Navigation />
       <div className="dashboard">
-        <button
-          type="button"
-          className="refresh-button"
-          onClick={refreshData}
-          disabled={loading}
-        >
+        
           {loading ? "Atualizando..." : "Atualizar dados"}
-        </button>
-        {loading ? (
-          <p role="status">Carregando sua jornada...</p>
-        ) : loadError ? (
-          <p role="alert">
-            Não foi possível carregar os dados.{` ${loadError}`}
-          </p>
-        ) : (
-          <Routes>
-            <Route path="/profile" element={<ProfilePage />} />
-            <Route
-              path="/"
-              element={
-                <DashboardPage
-                  summaryData={summaryData}
-                />
-              }
-            />
-            <Route
-              path="/missions"
-              element={
-                <MissionsPage
-                  missions={missions}
-                  editingMission={editingMission}
-                  addMission={addMission}
-                  updateMission={updateMission}
-                  deleteMission={deleteMission}
-                  toggleMission={toggleMission}
-                  setEditingMission={setEditingMission}
-                  searchTerm={searchTerm}
-                  setSearchTerm={setSearchTerm}
-                  statusFilter={statusFilter}
-                  setStatusFilter={setStatusFilter}
-                  technologyFilter={technologyFilter}
-                  setTechnologyFilter={setTechnologyFilter}
-                  difficultyFilter={difficultyFilter}
-                  setDifficultyFilter={setDifficultyFilter}
-                  sortOrder={sortOrder}
-                  setSortOrder={setSortOrder}
-                  filteredMissions={filteredMissions}
-                  sortedMissions={sortedMissions}
-                />
-              }
-            />
-            <Route
-              path="/projects"
-              element={
-                <ProjectsPage
-                  projects={projects}
-                  editingProject={editingProject}
-                  addProject={addProject}
-                  updateProject={updateProject}
-                  deleteProject={deleteProject}
-                  setEditingProject={setEditingProject}
-                  importRepository={importRepository}
-                />
-              }
-            />
-            <Route
-              path="/evolution"
-              element={
-                <EvolutionPage
-                  skills={skills}
-                  hasSkillAchievement={hasSkillAchievement}
-                  isExplorer={isExplorer}
-                />
-              }
-            />
-          </Routes>
-        )}
+          {loading || loadedUserId !== userId ? (
+            <p role="status">
+              Carregando sua jornada...
+            </p>
+          ) : loadError ? (
+            <p role="alert">
+              Não foi possível carregar os dados.
+              {` ${loadError}`}
+            </p>
+          ) : (
+            <Routes>
+              <Route path="/profile" element={<ProfilePage />} />
+              <Route
+                path="/"
+                element={
+                  <DashboardPage
+                    summaryData={summaryData}
+                  />
+                }
+              />
+              <Route
+                path="/missions"
+                element={
+                  <MissionsPage
+                    missions={missions}
+                    editingMission={editingMission}
+                    addMission={addMission}
+                    updateMission={updateMission}
+                    deleteMission={deleteMission}
+                    toggleMission={toggleMission}
+                    setEditingMission={setEditingMission}
+                    searchTerm={searchTerm}
+                    setSearchTerm={setSearchTerm}
+                    statusFilter={statusFilter}
+                    setStatusFilter={setStatusFilter}
+                    technologyFilter={technologyFilter}
+                    setTechnologyFilter={setTechnologyFilter}
+                    difficultyFilter={difficultyFilter}
+                    setDifficultyFilter={setDifficultyFilter}
+                    sortOrder={sortOrder}
+                    setSortOrder={setSortOrder}
+                    filteredMissions={filteredMissions}
+                    sortedMissions={sortedMissions}
+                  />
+                }
+              />
+              <Route
+                path="/projects"
+                element={
+                  <ProjectsPage
+                    projects={projects}
+                    editingProject={editingProject}
+                    addProject={addProject}
+                    updateProject={updateProject}
+                    deleteProject={deleteProject}
+                    setEditingProject={setEditingProject}
+                    importRepository={importRepository}
+                  />
+                }
+              />
+              <Route
+                path="/evolution"
+                element={
+                  <EvolutionPage
+                    skills={skills}
+                    hasSkillAchievement={hasSkillAchievement}
+                    isExplorer={isExplorer}
+                  />
+                }
+              />
+            </Routes>
+          )}
       </div>
       <Footer />
     </main>
