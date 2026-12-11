@@ -16,6 +16,7 @@ import ProjectsPage from "./pages/ProjectsPage";
 import EvolutionPage from "./pages/EvolutionPage";
 import ProfilePage from "./pages/ProfilePage";
 import "./App.css";
+import { logoutUser } from "./services/authService";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
 import AuthForm from "./components/AuthForm";
@@ -48,9 +49,9 @@ function App() {
   const [checkingSession, setCheckingSession] = useState(true);
   const [sessionError, setSessionError] = useState("");
   const [loadedUserId, setLoadedUserId] = useState(null);
-
+  const [loggingOut, setLoggingOut] = useState(false);
   const loadRequest = useRef(0);
-
+  const [feedback, setFeedback] = useState("");
   const userId = session?.user?.id;
 
   const loadData = useCallback(() => {
@@ -144,6 +145,22 @@ function App() {
     };
   }, [loadData, userId]);
 
+  async function handleLogout() {
+    if (loggingOut) return;
+
+    setLoggingOut(true);
+
+    try {
+      await logoutUser();
+    } catch (err) {
+      window.alert(
+        err?.message ||
+        "Não foi possível sair da aplicação."
+      );
+    } finally {
+      setLoggingOut(false);
+    }
+  }
 
   function refreshData() {
     setLoading(true);
@@ -466,97 +483,114 @@ function App() {
     );
   }
 
-if (!session) {
-  return (
-    <main className="app">
-      <Header />
+  if (!session) {
+    return (
+      <main className="app">
+        <Header />
 
-      <AuthForm />
+        <AuthForm />
 
-      <Footer />
-    </main>
-  );
-}
+        <Footer />
+      </main>
+    );
+  }
 
   return (
     <main className="app">
       <Header />
       <Navigation />
+
+      <div className="session-bar">
+        <span>
+          Conectado como: {session.user.email}
+        </span>
+
+        <button
+          type="button"
+          onClick={handleLogout}
+          disabled={loggingOut}
+        >
+          {loggingOut
+            ? "Saindo..."
+            : "Sair"}
+        </button>
+      </div>
+
       <div className="dashboard">
-        
-          {loading ? "Atualizando..." : "Atualizar dados"}
-          {loading || loadedUserId !== userId ? (
-            <p role="status">
-              Carregando sua jornada...
-            </p>
-          ) : loadError ? (
-            <p role="alert">
-              Não foi possível carregar os dados.
-              {` ${loadError}`}
-            </p>
-          ) : (
-            <Routes>
-              <Route path="/profile" element={<ProfilePage />} />
-              <Route
-                path="/"
-                element={
-                  <DashboardPage
-                    summaryData={summaryData}
-                  />
-                }
-              />
-              <Route
-                path="/missions"
-                element={
-                  <MissionsPage
-                    missions={missions}
-                    editingMission={editingMission}
-                    addMission={addMission}
-                    updateMission={updateMission}
-                    deleteMission={deleteMission}
-                    toggleMission={toggleMission}
-                    setEditingMission={setEditingMission}
-                    searchTerm={searchTerm}
-                    setSearchTerm={setSearchTerm}
-                    statusFilter={statusFilter}
-                    setStatusFilter={setStatusFilter}
-                    technologyFilter={technologyFilter}
-                    setTechnologyFilter={setTechnologyFilter}
-                    difficultyFilter={difficultyFilter}
-                    setDifficultyFilter={setDifficultyFilter}
-                    sortOrder={sortOrder}
-                    setSortOrder={setSortOrder}
-                    filteredMissions={filteredMissions}
-                    sortedMissions={sortedMissions}
-                  />
-                }
-              />
-              <Route
-                path="/projects"
-                element={
-                  <ProjectsPage
-                    projects={projects}
-                    editingProject={editingProject}
-                    addProject={addProject}
-                    updateProject={updateProject}
-                    deleteProject={deleteProject}
-                    setEditingProject={setEditingProject}
-                    importRepository={importRepository}
-                  />
-                }
-              />
-              <Route
-                path="/evolution"
-                element={
-                  <EvolutionPage
-                    skills={skills}
-                    hasSkillAchievement={hasSkillAchievement}
-                    isExplorer={isExplorer}
-                  />
-                }
-              />
-            </Routes>
-          )}
+
+        {loading ? "Atualizando..." : "Atualizar dados"}
+        {loading || loadedUserId !== userId ? (
+          <p role="status">
+            Carregando sua jornada...
+          </p>
+        ) : loadError ? (
+          <p role="alert">
+            Não foi possível carregar os dados.
+            {` ${loadError}`}
+          </p>
+        ) : (
+          <Routes>
+            <Route path="/profile" element={<ProfilePage user={session.user} />} />
+            <Route
+              path="/"
+              element={
+                <DashboardPage
+                  summaryData={summaryData}
+                />
+              }
+            />
+            <Route
+              path="/missions"
+              element={
+                <MissionsPage
+                  missions={missions}
+                  editingMission={editingMission}
+                  addMission={addMission}
+                  updateMission={updateMission}
+                  deleteMission={deleteMission}
+                  toggleMission={toggleMission}
+                  setEditingMission={setEditingMission}
+                  searchTerm={searchTerm}
+                  setSearchTerm={setSearchTerm}
+                  statusFilter={statusFilter}
+                  setStatusFilter={setStatusFilter}
+                  technologyFilter={technologyFilter}
+                  setTechnologyFilter={setTechnologyFilter}
+                  difficultyFilter={difficultyFilter}
+                  setDifficultyFilter={setDifficultyFilter}
+                  sortOrder={sortOrder}
+                  setSortOrder={setSortOrder}
+                  filteredMissions={filteredMissions}
+                  sortedMissions={sortedMissions}
+                />
+              }
+            />
+            <Route
+              path="/projects"
+              element={
+                <ProjectsPage
+                  projects={projects}
+                  editingProject={editingProject}
+                  addProject={addProject}
+                  updateProject={updateProject}
+                  deleteProject={deleteProject}
+                  setEditingProject={setEditingProject}
+                  importRepository={importRepository}
+                />
+              }
+            />
+            <Route
+              path="/evolution"
+              element={
+                <EvolutionPage
+                  skills={skills}
+                  hasSkillAchievement={hasSkillAchievement}
+                  isExplorer={isExplorer}
+                />
+              }
+            />
+          </Routes>
+        )}
       </div>
       <Footer />
     </main>

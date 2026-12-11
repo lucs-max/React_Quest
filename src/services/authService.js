@@ -1,5 +1,3 @@
-import supabase from '../config/supabaseClient';
-
 import { supabase } from "./supabaseClient";
 
 export async function registerUser(
